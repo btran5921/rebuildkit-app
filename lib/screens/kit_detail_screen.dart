@@ -1,4 +1,7 @@
+import 'dart:io';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:image_picker/image_picker.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../services/api_service.dart';
 import 'kit_form_screen.dart';
@@ -16,11 +19,13 @@ class KitDetailScreen extends StatefulWidget {
 class _KitDetailScreenState extends State<KitDetailScreen> {
   final ApiService _apiService = ApiService();
   final SupabaseClient _supabase = Supabase.instance.client;
+  final ImagePicker _picker = ImagePicker();
 
   late Map<String, dynamic> _currentKit;
   bool _isLoading = false;
   List<Map<String, dynamic>> _bomItems = [];
   Map<String, dynamic>? _diffResult;
+  String? _lastUploadedImagePath;
 
   @override
   void initState() {
@@ -147,21 +152,69 @@ class _KitDetailScreenState extends State<KitDetailScreen> {
     }
   }
 
-  Future<void> _runAnalyze() async {
-    setState(() => _isLoading = true);
+  Future<void> _captureAndUploadPhoto() async {
+    try {
+      // 1. Capture photo using device camera (or gallery if on simulator)
+      final XFile? photo = await _picker.pickImage(
+        source: ImageSource.camera,
+        imageQuality: 85,
+      );
+
+      if (photo == null) return; // User canceled camera
+
+      setState(() => _isLoading = true);
+
+      final userId = _currentKit['user_id'] ?? 'public';
+      final kitId = _currentKit['id'];
+      final timestamp = DateTime.now().millisecondsSinceEpoch;
+      final storagePath = 'kits/$userId/$kitId/$timestamp.jpg';
+
+      // 2. Upload to Supabase Storage bucket 'kit-assets'
+      if (kIsWeb) {
+        final bytes = await photo.readAsBytes();
+        await _supabase.storage.from('kit-assets').uploadBinary(storagePath, bytes);
+      } else {
+        final file = File(photo.path);
+        await _supabase.storage.from('kit-assets').upload(storagePath, file);
+      }
+
+      setState(() {
+        _lastUploadedImagePath = storagePath;
+      });
+
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Photo uploaded successfully to kit-assets!')),
+        );
+      }
+
+      // 3. Trigger AI Scan analysis with the real storage path
+      await _runAnalyze(storagePath);
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Upload/Scan Error: $e')),
+        );
+      }
+      setState(() => _isLoading = false);
+    }
+  }
+
+  Future<void> _runAnalyze(String imagePath) async {
     try {
       final scanId = 'scan_${DateTime.now().millisecondsSinceEpoch}';
       final result = await _apiService.analyzeKit(
         kitId: _currentKit['id'],
         scanId: scanId,
-        imagePath: 'kits/${_currentKit['id']}/sample.jpg',
+        imagePath: imagePath,
+        referenceObject: _currentKit['reference_object'] ?? 'credit_card',
       );
 
       await _supabase.from('scans').insert({
         'id': scanId,
         'kit_id': _currentKit['id'],
         'user_id': _currentKit['user_id'],
-        'raw_image_path': 'kits/${_currentKit['id']}/sample.jpg',
+        'raw_image_path': imagePath,
         'ai_model': result['ai_model'],
         'latency_ms': result['latency_ms'],
         'status': result['status'],
@@ -256,6 +309,11 @@ class _KitDetailScreenState extends State<KitDetailScreen> {
                           const SizedBox(height: 8),
                           Text('Reference: ${_currentKit['reference_object'] ?? 'credit_card'}',
                               style: const TextStyle(fontSize: 14, color: Colors.grey)),
+                          if (_lastUploadedImagePath != null) ...[
+                            const SizedBox(height: 8),
+                            Text('Last Scan: ${_lastUploadedImagePath!}',
+                                style: const TextStyle(fontSize: 12, color: Colors.blue)),
+                          ],
                         ],
                       ),
                     ),
@@ -274,9 +332,9 @@ class _KitDetailScreenState extends State<KitDetailScreen> {
                             onPressed: _openAddBomDialog,
                           ),
                           ElevatedButton.icon(
-                            onPressed: _runAnalyze,
+                            onPressed: _captureAndUploadPhoto,
                             icon: const Icon(Icons.camera_alt),
-                            label: const Text('Run AI Scan'),
+                            label: const Text('Capture & Scan'),
                           ),
                         ],
                       ),
