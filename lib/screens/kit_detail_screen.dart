@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import '../services/api_service.dart';
 import 'kit_form_screen.dart';
+import 'bom_item_dialog.dart';
 
 class KitDetailScreen extends StatefulWidget {
   final Map<String, dynamic> kit;
@@ -34,7 +35,8 @@ class _KitDetailScreenState extends State<KitDetailScreen> {
       final response = await _supabase
           .from('bom_items')
           .select()
-          .eq('kit_id', _currentKit['id']);
+          .eq('kit_id', _currentKit['id'])
+          .order('created_at', ascending: true);
       setState(() {
         _bomItems = List<Map<String, dynamic>>.from(response);
       });
@@ -49,6 +51,40 @@ class _KitDetailScreenState extends State<KitDetailScreen> {
     }
   }
 
+  Future<void> _openAddBomDialog() async {
+    final added = await showDialog<bool>(
+      context: context,
+      builder: (context) => BomItemDialog(kitId: _currentKit['id']),
+    );
+
+    if (added == true) {
+      _fetchBomItems();
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('BOM item added successfully!')),
+        );
+      }
+    }
+  }
+
+  Future<void> _deleteBomItem(String bomId) async {
+    try {
+      await _supabase.from('bom_items').delete().eq('id', bomId);
+      _fetchBomItems();
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('BOM item deleted')),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Error deleting BOM item: $e')),
+        );
+      }
+    }
+  }
+
   Future<void> _editKit() async {
     final updated = await Navigator.push(
       context,
@@ -58,7 +94,6 @@ class _KitDetailScreenState extends State<KitDetailScreen> {
     );
 
     if (updated == true) {
-      // Refresh kit details from database
       try {
         final res = await _supabase
             .from('kits')
@@ -99,7 +134,7 @@ class _KitDetailScreenState extends State<KitDetailScreen> {
       try {
         await _supabase.from('kits').delete().eq('id', _currentKit['id']);
         if (mounted) {
-          Navigator.pop(context, true); // Return true to refresh list
+          Navigator.pop(context, true);
         }
       } catch (e) {
         if (mounted) {
@@ -122,7 +157,6 @@ class _KitDetailScreenState extends State<KitDetailScreen> {
         imagePath: 'kits/${_currentKit['id']}/sample.jpg',
       );
 
-      // Save scan to database for diff computation
       await _supabase.from('scans').insert({
         'id': scanId,
         'kit_id': _currentKit['id'],
@@ -134,7 +168,6 @@ class _KitDetailScreenState extends State<KitDetailScreen> {
         'raw_json': result,
       });
 
-      // Insert detected parts
       final detectedParts = result['detected_parts'] as List;
       for (var part in detectedParts) {
         await _supabase.from('detected_parts').insert({
@@ -154,7 +187,6 @@ class _KitDetailScreenState extends State<KitDetailScreen> {
         );
       }
 
-      // Automatically compute diff
       await _runComputeDiff();
     } catch (e) {
       if (mounted) {
@@ -234,30 +266,55 @@ class _KitDetailScreenState extends State<KitDetailScreen> {
                     children: [
                       const Text('Bill of Materials (BOM)',
                           style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
-                      ElevatedButton.icon(
-                        onPressed: _runAnalyze,
-                        icon: const Icon(Icons.camera_alt),
-                        label: const Text('Run AI Scan'),
+                      Row(
+                        children: [
+                          IconButton(
+                            icon: const Icon(Icons.add_circle, color: Colors.deepOrange),
+                            tooltip: 'Add BOM Item',
+                            onPressed: _openAddBomDialog,
+                          ),
+                          ElevatedButton.icon(
+                            onPressed: _runAnalyze,
+                            icon: const Icon(Icons.camera_alt),
+                            label: const Text('Run AI Scan'),
+                          ),
+                        ],
                       ),
                     ],
                   ),
                   const SizedBox(height: 10),
                   _bomItems.isEmpty
-                      ? const Text('No BOM items found for this kit.')
+                      ? const Card(
+                          child: Padding(
+                            padding: EdgeInsets.all(16.0),
+                            child: Center(
+                              child: Text('No BOM items found. Tap `+` to add parts.'),
+                            ),
+                          ),
+                        )
                       : ListView.builder(
                           shrinkWrap: true,
                           physics: const NeverScrollableScrollPhysics(),
                           itemCount: _bomItems.length,
                           itemBuilder: (context, index) {
                             final item = _bomItems[index];
-                            return ListTile(
-                              leading: const Icon(Icons.build),
-                              title: Text(item['part_name'] ?? 'Part'),
-                              subtitle: Text('Code: ${item['part_code']}'),
-                              trailing: Text(
-                                  'Required: ${item['required_qty']}',
-                                  style: const TextStyle(
-                                      fontWeight: FontWeight.bold)),
+                            return Card(
+                              child: ListTile(
+                                leading: const Icon(Icons.build, color: Colors.deepOrange),
+                                title: Text(item['part_name'] ?? 'Part',
+                                    style: const TextStyle(fontWeight: FontWeight.bold)),
+                                subtitle: Text('Code: ${item['part_code']} • Category: ${item['category']}'),
+                                trailing: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Chip(label: Text('Req: ${item['required_qty']}')),
+                                    IconButton(
+                                      icon: const Icon(Icons.delete_outline, color: Colors.red),
+                                      onPressed: () => _deleteBomItem(item['id']),
+                                    ),
+                                  ],
+                                ),
+                              ),
                             );
                           },
                         ),
