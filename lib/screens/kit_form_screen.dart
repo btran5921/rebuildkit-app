@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 class KitFormScreen extends StatefulWidget {
-  final Map<String, dynamic>? kit; // If null, we are creating; if not null, updating
+  final Map<String, dynamic>? kit; // If null, creating; if not null, updating
 
   const KitFormScreen({super.key, this.kit});
 
@@ -15,27 +15,66 @@ class _KitFormScreenState extends State<KitFormScreen> {
   final _supabase = Supabase.instance.client;
 
   late TextEditingController _titleController;
-  late TextEditingController _categoryController;
-  late TextEditingController _statusController;
-  late TextEditingController _refObjectController;
+
+  // Dropdown selected values
+  String _selectedCategory = 'Robotics';
+  String _selectedStatus = 'active';
+  String _selectedRefObject = 'credit_card';
 
   bool _isLoading = false;
+
+  final List<String> _categories = [
+    'Robotics',
+    'Electronics',
+    'Mechanical',
+    'Automotive',
+    'Aerospace',
+    'General',
+  ];
+
+  final List<String> _statuses = [
+    'active',
+    'draft',
+    'completed',
+    'archived',
+  ];
+
+  final List<String> _referenceObjects = [
+    'credit_card',
+    'ruler',
+    'coin',
+    'standard_marker',
+  ];
 
   @override
   void initState() {
     super.initState();
     _titleController = TextEditingController(text: widget.kit?['title'] ?? '');
-    _categoryController = TextEditingController(text: widget.kit?['category'] ?? '');
-    _statusController = TextEditingController(text: widget.kit?['status'] ?? 'active');
-    _refObjectController = TextEditingController(text: widget.kit?['reference_object'] ?? 'credit_card');
+
+    // Initialize dropdowns with existing kit data or defaults
+    final existingCategory = widget.kit?['category'];
+    if (existingCategory != null && _categories.contains(existingCategory)) {
+      _selectedCategory = existingCategory;
+    } else if (existingCategory != null && existingCategory.toString().isNotEmpty) {
+      // If custom category was entered previously, add it to list and select it
+      _categories.add(existingCategory);
+      _selectedCategory = existingCategory;
+    }
+
+    final existingStatus = widget.kit?['status'];
+    if (existingStatus != null && _statuses.contains(existingStatus)) {
+      _selectedStatus = existingStatus;
+    }
+
+    final existingRef = widget.kit?['reference_object'];
+    if (existingRef != null && _referenceObjects.contains(existingRef)) {
+      _selectedRefObject = existingRef;
+    }
   }
 
   @override
   void dispose() {
     _titleController.dispose();
-    _categoryController.dispose();
-    _statusController.dispose();
-    _refObjectController.dispose();
     super.dispose();
   }
 
@@ -49,9 +88,9 @@ class _KitFormScreenState extends State<KitFormScreen> {
 
       final data = {
         'title': _titleController.text.trim(),
-        'category': _categoryController.text.trim(),
-        'status': _statusController.text.trim(),
-        'reference_object': _refObjectController.text.trim(),
+        'category': _selectedCategory,
+        'status': _selectedStatus,
+        'reference_object': _selectedRefObject,
         'user_id': userId,
       };
 
@@ -64,7 +103,7 @@ class _KitFormScreenState extends State<KitFormScreen> {
       }
 
       if (mounted) {
-        Navigator.pop(context, true); // Return true to trigger list refresh
+        Navigator.pop(context, true); // Return true to trigger refresh
       }
     } catch (e) {
       if (mounted) {
@@ -104,34 +143,58 @@ class _KitFormScreenState extends State<KitFormScreen> {
                           : null,
                     ),
                     const SizedBox(height: 16),
-                    TextFormField(
-                      controller: _categoryController,
+                    DropdownButtonFormField<String>(
+                      value: _selectedCategory,
                       decoration: const InputDecoration(
-                        labelText: 'Category (e.g. Robotics, Mechanical)',
+                        labelText: 'Category',
                         border: OutlineInputBorder(),
                         prefixIcon: Icon(Icons.category),
                       ),
-                      validator: (value) => value == null || value.isEmpty
-                          ? 'Please enter a category'
-                          : null,
+                      items: _categories.map((cat) {
+                        return DropdownMenuItem(
+                          value: cat,
+                          child: Text(cat),
+                        );
+                      }).toList(),
+                      onChanged: (val) {
+                        if (val != null) setState(() => _selectedCategory = val);
+                      },
                     ),
                     const SizedBox(height: 16),
-                    TextFormField(
-                      controller: _statusController,
+                    DropdownButtonFormField<String>(
+                      value: _selectedStatus,
                       decoration: const InputDecoration(
-                        labelText: 'Status (e.g. active, draft, completed)',
+                        labelText: 'Status',
                         border: OutlineInputBorder(),
                         prefixIcon: Icon(Icons.info),
                       ),
+                      items: _statuses.map((stat) {
+                        return DropdownMenuItem(
+                          value: stat,
+                          child: Text(stat.toUpperCase()),
+                        );
+                      }).toList(),
+                      onChanged: (val) {
+                        if (val != null) setState(() => _selectedStatus = val);
+                      },
                     ),
                     const SizedBox(height: 16),
-                    TextFormField(
-                      controller: _refObjectController,
+                    DropdownButtonFormField<String>(
+                      value: _selectedRefObject,
                       decoration: const InputDecoration(
-                        labelText: 'Reference Object (e.g. credit_card, ruler)',
+                        labelText: 'Reference Object (for AI Scaling)',
                         border: OutlineInputBorder(),
                         prefixIcon: Icon(Icons.aspect_ratio),
                       ),
+                      items: _referenceObjects.map((ref) {
+                        return DropdownMenuItem(
+                          value: ref,
+                          child: Text(ref.replaceAll('_', ' ').toUpperCase()),
+                        );
+                      }).toList(),
+                      onChanged: (val) {
+                        if (val != null) setState(() => _selectedRefObject = val);
+                      },
                     ),
                     const SizedBox(height: 24),
                     ElevatedButton.icon(
