@@ -16,9 +16,9 @@ class _KitFormScreenState extends State<KitFormScreen> {
 
   late TextEditingController _titleController;
 
-  // Dropdown selected values
+  // Dropdown selected values (matching PostgreSQL Enum casing, e.g. uppercase)
   String _selectedCategory = 'Robotics';
-  String _selectedStatus = 'active';
+  String _selectedStatus = 'ACTIVE';
   String _selectedRefObject = 'credit_card';
 
   bool _isLoading = false;
@@ -32,11 +32,12 @@ class _KitFormScreenState extends State<KitFormScreen> {
     'General',
   ];
 
+  // PostgreSQL enum kit_status expects uppercase values based on database error
   final List<String> _statuses = [
-    'active',
-    'draft',
-    'completed',
-    'archived',
+    'ACTIVE',
+    'DRAFT',
+    'COMPLETED',
+    'ARCHIVED',
   ];
 
   final List<String> _referenceObjects = [
@@ -56,14 +57,17 @@ class _KitFormScreenState extends State<KitFormScreen> {
     if (existingCategory != null && _categories.contains(existingCategory)) {
       _selectedCategory = existingCategory;
     } else if (existingCategory != null && existingCategory.toString().isNotEmpty) {
-      // If custom category was entered previously, add it to list and select it
       _categories.add(existingCategory);
       _selectedCategory = existingCategory;
     }
 
     final existingStatus = widget.kit?['status'];
-    if (existingStatus != null && _statuses.contains(existingStatus)) {
-      _selectedStatus = existingStatus;
+    if (existingStatus != null) {
+      // Normalize to uppercase for PostgreSQL enum matching
+      final upperStatus = existingStatus.toString().toUpperCase();
+      if (_statuses.contains(upperStatus)) {
+        _selectedStatus = upperStatus;
+      }
     }
 
     final existingRef = widget.kit?['reference_object'];
@@ -171,7 +175,7 @@ class _KitFormScreenState extends State<KitFormScreen> {
                       items: _statuses.map((stat) {
                         return DropdownMenuItem(
                           value: stat,
-                          child: Text(stat.toUpperCase()),
+                          child: Text(stat),
                         );
                       }).toList(),
                       onChanged: (val) {
